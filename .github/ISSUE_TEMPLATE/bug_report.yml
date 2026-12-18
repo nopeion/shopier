@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in @nopeion/shopier does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Report security problems privately instead, as described in SECURITY.md.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - PAT REST API client (@nopeion/shopier/api)
+        - Payment flow / Hosted checkout (@nopeion/shopier/payments)
+        - OAuth 2.0 (@nopeion/shopier/oauth)
+        - REST webhooks (@nopeion/shopier/webhooks)
+        - OSB notifications (@nopeion/shopier/osb)
+        - CLI / Diagnostics (@nopeion/shopier/diagnostics)
+        - Framework adapters (@nopeion/shopier/frameworks)
+        - TypeScript types / exports
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Remove all PATs, webhook tokens, OSB credentials, and secrets before posting.
+      render: typescript
+  - type: input
+    id: version
+    attributes:
+      label: "@nopeion/shopier version"
+      placeholder: 2.3.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Node.js version, module format, and OS
+      placeholder: Node 24.x, ESM, Linux
+    validations:
+      required: true
