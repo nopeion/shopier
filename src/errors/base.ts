@@ -1,12 +1,49 @@
 /**
  * Fields that contain sensitive data and should be masked in logs
  */
-const SENSITIVE_FIELDS = ['email', 'phone', 'value', 'password', 'secret', 'token', 'apiSecret', 'apiKey'];
+const SENSITIVE_FIELDS = [
+  'email',
+  'phone',
+  'value',
+  'password',
+  'secret',
+  'token',
+  'apiSecret',
+  'apiKey',
+  'authorization',
+];
 
 /**
  * Mask value for redacted fields
  */
 const REDACTED = '[REDACTED]';
+
+function isSensitiveKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  return SENSITIVE_FIELDS.some((field) => lower.includes(field.toLowerCase()));
+}
+
+function redactValue(value: unknown, seen: WeakSet<object>): unknown {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+
+  if (seen.has(value)) {
+    return '[Circular]';
+  }
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValue(item, seen));
+  }
+
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, entryValue]) => [
+      key,
+      isSensitiveKey(key) ? REDACTED : redactValue(entryValue, seen),
+    ])
+  );
+}
 
 /**
  * Base error class for all Shopier SDK errors.
@@ -32,42 +69,25 @@ export class ShopierError extends Error {
   }
 
   /**
-   * Returns error details with sensitive fields masked.
+   * Returns error details with sensitive fields masked recursively.
    * Use this method for logging in production environments.
-   * 
-   * Masked fields: email, phone, value, password, secret, token, apiSecret, apiKey
-   * 
+   *
+   * Masked fields: email, phone, value, password, secret, token, apiSecret, apiKey, authorization
+   *
    * @returns Sanitized details object or undefined if no details exist
-   * 
-   * @example
-   * ```typescript
-   * catch (error) {
-   *   if (error instanceof ShopierError) {
-   *     console.error('Error:', error.message, error.getSafeDetails());
-   *   }
-   * }
-   * ```
    */
   getSafeDetails(): Record<string, unknown> | undefined {
     if (!this.details) {
       return undefined;
     }
 
-    return Object.fromEntries(
-      Object.entries(this.details).map(([key, value]) => {
-        // Check if key matches any sensitive field (case-insensitive)
-        const isSensitive = SENSITIVE_FIELDS.some(
-          field => key.toLowerCase().includes(field.toLowerCase())
-        );
-        return isSensitive ? [key, REDACTED] : [key, value];
-      })
-    );
+    return redactValue(this.details, new WeakSet<object>()) as Record<string, unknown>;
   }
 
   /**
    * Returns a safe JSON representation for logging.
    * Includes message, code, and sanitized details.
-   * 
+   *
    * @returns Safe-to-log object representation
    */
   toSafeJSON(): Record<string, unknown> {

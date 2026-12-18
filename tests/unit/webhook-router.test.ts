@@ -11,7 +11,12 @@ describe('webhook router and framework helpers', () => {
     const router = new ShopierWebhookRouter(fixture.token);
     const handler = jest.fn();
 
-    router.on('order.created', handler);
+    router.on('order.created', (event) => {
+      // Type check: event.data is inferred as ShopierOrder without explicit generics.
+      const orderId: string = event.data.id;
+      expect(orderId).toBe('order-1');
+      handler(event);
+    });
     const result = await router.dispatch(fixture.headers, fixture.body);
 
     expect(result.handled).toBe(true);
@@ -19,6 +24,24 @@ describe('webhook router and framework helpers', () => {
     expect(handler).toHaveBeenCalledWith(expect.objectContaining({
       type: 'order.created',
     }));
+  });
+
+  it('should enforce toleranceSec replay window in ShopierWebhookRouter', async () => {
+    const fixedNowMs = 1_710_000_000_000;
+    const fixture = createShopierWebhookFixture({
+      body: { id: 'order-1' },
+      event: 'order.created',
+      timestamp: '1709990000',
+    });
+    const router = new ShopierWebhookRouter({
+      webhookToken: fixture.token,
+      toleranceSec: 300,
+      now: () => fixedNowMs,
+    });
+
+    await expect(router.dispatch(fixture.headers, fixture.body)).rejects.toThrow(
+      'Webhook timestamp is outside the allowed tolerance window'
+    );
   });
 
   it('should handle fetch-style webhook requests', async () => {

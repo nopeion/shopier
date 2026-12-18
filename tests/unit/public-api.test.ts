@@ -42,9 +42,16 @@ describe('Public API Exports', () => {
 
   it('should export integration helper modules', () => {
     expect(typeof ShopierSDK.runShopierDiagnostics).toBe('function');
+    expect(typeof ShopierSDK.runLiveShopierDiagnostics).toBe('function');
     expect(typeof ShopierSDK.ShopierWebhookRouter).toBe('function');
     expect(typeof ShopierSDK.createPaymentResponse).toBe('function');
     expect(typeof ShopierSDK.createMockShopierFetch).toBe('function');
+    expect(typeof ShopierSDK.ShopierOAuthClient).toBe('function');
+    expect(typeof ShopierSDK.buildShopierOAuthUrl).toBe('function');
+    expect(typeof ShopierSDK.generateOAuthState).toBe('function');
+    expect(Array.isArray(ShopierSDK.SHOPIER_OAUTH_SCOPES)).toBe(true);
+    expect(typeof ShopierSDK.safeJsonParse).toBe('function');
+    expect(typeof ShopierSDK.safeJsonReviver).toBe('function');
   });
 
   it('should export generic signature helpers', () => {

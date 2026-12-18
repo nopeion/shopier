@@ -1,15 +1,43 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import { SignatureValidationError, ValidationError } from './errors';
-import { ShopierWebhookEventType } from './api';
+import { ShopierOrder, ShopierProduct, ShopierRefund, ShopierWebhookEventType } from './api';
 import { safeJsonParse } from './utils';
 
 export type WebhookHeadersInput = Headers | Record<string, string | string[] | undefined>;
+
+/**
+ * Maps each documented Shopier webhook event name to its payload resource type.
+ */
+export interface ShopierWebhookEventMap {
+  'product.created': ShopierProduct;
+  'product.updated': ShopierProduct;
+  'order.created': ShopierOrder;
+  'order.addressUpdated': ShopierOrder;
+  'order.fulfilled': ShopierOrder;
+  'refund.requested': ShopierRefund;
+  'refund.updated': ShopierRefund;
+}
 
 export interface VerifyWebhookOptions {
   headers: WebhookHeadersInput;
   body: string | Buffer | ArrayBuffer;
   secret?: string;
   webhookToken?: string;
+  /**
+   * Optional replay-protection window in seconds for the `Shopier-Timestamp` header.
+   * When set, webhooks missing a valid timestamp or older/newer than this tolerance
+   * throw `SignatureValidationError`.
+   */
+  toleranceSec?: number;
+  /** Optional clock override returning epoch milliseconds (useful for deterministic tests). */
+  now?: () => number;
+}
+
+export interface ShopierWebhookVerifierOptions {
+  webhookToken?: string;
+  secret?: string;
+  toleranceSec?: number;
+  now?: () => number;
 }
 
 export interface ShopierWebhookHeaders {
@@ -41,6 +69,8 @@ export type ShopierWebhookHandler<TBody = unknown> = (
 export interface ShopierWebhookRouterOptions {
   webhookToken?: string;
   secret?: string;
+  toleranceSec?: number;
+  now?: () => number;
 }
 
 export interface ShopierWebhookDispatchResult<TBody = unknown> {
@@ -63,11 +93,17 @@ export function verifyWebhook(options: VerifyWebhookOptions): VerifyWebhookResul
     throw new SignatureValidationError('Webhook signature verification failed');
   }
 
+  const timestamp = getHeader(options.headers, 'shopier-timestamp');
+
+  if (options.toleranceSec !== undefined) {
+    assertTimestampWithinTolerance(timestamp, options.toleranceSec, options.now);
+  }
+
   return {
     verified: true,
     event: getHeader(options.headers, 'shopier-event'),
     webhookId: getHeader(options.headers, 'shopier-webhook-id'),
-    timestamp: getHeader(options.headers, 'shopier-timestamp'),
+    timestamp,
     signature,
     accountId: getHeader(options.headers, 'shopier-account-id'),
     apiVersion: getHeader(options.headers, 'shopier-api-version'),
@@ -125,9 +161,15 @@ export function verifyAndParseWebhook<TBody = unknown>(
 
 export class ShopierWebhookVerifier {
   private readonly token: string;
+  private readonly toleranceSec?: number;
+  private readonly now?: () => number;
 
-  constructor(token?: string) {
-    const resolvedToken = resolveToken(token);
+  constructor(tokenOrOptions?: string | ShopierWebhookVerifierOptions) {
+    const rawToken =
+      typeof tokenOrOptions === 'string'
+        ? tokenOrOptions
+        : tokenOrOptions?.webhookToken ?? tokenOrOptions?.secret;
+    const resolvedToken = resolveToken(rawToken);
 
     if (!resolvedToken) {
       throw new ValidationError('Webhook token is required', {
@@ -136,17 +178,31 @@ export class ShopierWebhookVerifier {
     }
 
     this.token = resolvedToken;
+    this.toleranceSec = typeof tokenOrOptions === 'object' ? tokenOrOptions.toleranceSec : undefined;
+    this.now = typeof tokenOrOptions === 'object' ? tokenOrOptions.now : undefined;
   }
 
   verify(headers: WebhookHeadersInput, body: string | Buffer | ArrayBuffer): VerifyWebhookResult {
-    return verifyWebhook({ headers, body, webhookToken: this.token });
+    return verifyWebhook({
+      headers,
+      body,
+      webhookToken: this.token,
+      toleranceSec: this.toleranceSec,
+      now: this.now,
+    });
   }
 
   parse<TBody = unknown>(
     headers: WebhookHeadersInput,
     body: string | Buffer | ArrayBuffer
   ): ShopierWebhookEvent<TBody> {
-    return verifyAndParseWebhook<TBody>({ headers, body, webhookToken: this.token });
+    return verifyAndParseWebhook<TBody>({
+      headers,
+      body,
+      webhookToken: this.token,
+      toleranceSec: this.toleranceSec,
+      now: this.now,
+    });
   }
 }
 
@@ -156,10 +212,17 @@ export class ShopierWebhookRouter {
   private readonly anyHandlers: ShopierWebhookHandler[] = [];
 
   constructor(options: ShopierWebhookRouterOptions | string = {}) {
-    const token = typeof options === 'string' ? options : options.webhookToken ?? options.secret;
-    this.verifier = new ShopierWebhookVerifier(token);
+    this.verifier = new ShopierWebhookVerifier(options);
   }
 
+  on<K extends keyof ShopierWebhookEventMap>(
+    eventType: K,
+    handler: ShopierWebhookHandler<ShopierWebhookEventMap[K]>
+  ): this;
+  on<TBody = unknown>(
+    eventType: string,
+    handler: ShopierWebhookHandler<TBody>
+  ): this;
   on<TBody = unknown>(eventType: ShopierWebhookEventType | string, handler: ShopierWebhookHandler<TBody>): this {
     const handlers = this.handlers.get(eventType) ?? [];
     handlers.push(handler as ShopierWebhookHandler);
@@ -280,6 +343,50 @@ function timingSafeCompare(expected: string, received: string): boolean {
   } catch {
     return false;
   }
+}
+
+function assertTimestampWithinTolerance(
+  timestamp: string | undefined,
+  toleranceSec: number,
+  now: () => number = Date.now
+): void {
+  if (!Number.isFinite(toleranceSec) || toleranceSec < 0) {
+    throw new ValidationError('toleranceSec must be a non-negative finite number', {
+      field: 'toleranceSec',
+    });
+  }
+
+  if (!timestamp || timestamp.trim() === '') {
+    throw new SignatureValidationError('Webhook timestamp header is missing');
+  }
+
+  const timestampMs = parseWebhookTimestampMs(timestamp);
+  if (timestampMs === undefined) {
+    throw new SignatureValidationError('Webhook timestamp header is invalid');
+  }
+
+  const skewSec = Math.abs(now() - timestampMs) / 1000;
+  if (skewSec > toleranceSec) {
+    throw new SignatureValidationError('Webhook timestamp is outside the allowed tolerance window', {
+      toleranceSec,
+    });
+  }
+}
+
+function parseWebhookTimestampMs(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric)) {
+      return undefined;
+    }
+
+    // Shopier sends Unix epoch seconds; accept milliseconds if >= 1e12.
+    return numeric >= 1e12 ? numeric : numeric * 1000;
+  }
+
+  const parsed = Date.parse(trimmed);
+  return Number.isNaN(parsed) ? undefined : parsed;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

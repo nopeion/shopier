@@ -16,16 +16,15 @@
         "noUnusedParameters": false,
         "noImplicitReturns": true,
         "noFallthroughCasesInSwitch": false,
-        "moduleResolution": "node",
+        "moduleResolution": "bundler",
+        "types": [
+            "node"
+        ],
         "esModuleInterop": true,
         "skipLibCheck": true,
         "forceConsistentCasingInFileNames": true,
         "outDir": "./dist",
-        "rootDir": "./src",
-        "baseUrl": "./src",
-        "paths": {
-            "@/*": ["./*"]
-        }
+        "rootDir": "./src"
     },
     "include": [
         "src/**/*"

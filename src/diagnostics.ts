@@ -1,3 +1,6 @@
+import { ShopierApiClient } from './api';
+import { ShopierError } from './errors';
+
 export type ShopierDiagnosticStatus = 'pass' | 'warn' | 'fail';
 
 export type ShopierDiagnosticRequirement =
@@ -25,6 +28,15 @@ export interface ShopierDiagnosticsResult {
   ok: boolean;
   counts: Record<ShopierDiagnosticStatus, number>;
   checks: ShopierDiagnosticCheck[];
+}
+
+export interface ShopierLiveDiagnosticsOptions extends ShopierDiagnosticsOptions {
+  /** Optional PAT override; falls back to `env` / `credentialName`. */
+  pat?: string;
+  credentialName?: string;
+  baseUrl?: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
 }
 
 const DEFAULT_REQUIREMENTS: ShopierDiagnosticRequirement[] = [
@@ -88,6 +100,101 @@ export function formatShopierDiagnostics(result: ShopierDiagnosticsResult): stri
   }
 
   return lines.join('\n');
+}
+
+/**
+ * Runs offline credential diagnostics and then verifies live connectivity against
+ * Shopier's REST API (`GET /shop/owner` and `GET /balance`).
+ */
+export async function runLiveShopierDiagnostics(
+  options: ShopierLiveDiagnosticsOptions = {}
+): Promise<ShopierDiagnosticsResult> {
+  const base = runShopierDiagnostics(options);
+  const env = options.env ?? process.env;
+  const checks = [...base.checks];
+
+  const pat = resolveDiagnosticsPat(options.pat, env);
+  if (!pat) {
+    checks.push(
+      fail(
+        'liveAuth',
+        'Live API authentication',
+        'Skipped live API probe because no PAT is configured.',
+        'Set SHOPIER_PAT and re-run diagnostics with --live.'
+      )
+    );
+    const counts = countStatuses(checks);
+    return { ok: counts.fail === 0, counts, checks };
+  }
+
+  const client = new ShopierApiClient({
+    pat,
+    baseUrl: options.baseUrl,
+    fetch: options.fetch,
+    timeoutMs: options.timeoutMs,
+    retry: { maxRetries: 0 },
+  });
+
+  try {
+    const owner = await client.shop.getOwner();
+    const ownerLabel = [owner.firstName, owner.lastName].filter(Boolean).join(' ').trim() || owner.id || 'authenticated';
+    checks.push(pass('liveAuth', 'Live API authentication', `Connected to Shopier API (${ownerLabel}).`));
+  } catch (error) {
+    checks.push(
+      fail(
+        'liveAuth',
+        'Live API authentication',
+        formatLiveError(error),
+        'Verify that SHOPIER_PAT is active and has shop:read permission.'
+      )
+    );
+  }
+
+  try {
+    const balance = await client.balance.get();
+    const summary = balance.available !== undefined && balance.currency
+      ? `Balance readable (${balance.available} ${balance.currency} available).`
+      : 'Balance endpoint responded successfully.';
+    checks.push(pass('liveBalance', 'Live balance access', summary));
+  } catch (error) {
+    checks.push(
+      warn(
+        'liveBalance',
+        'Live balance access',
+        formatLiveError(error),
+        'Grant payouts:read permission if you need balance/payout endpoints.'
+      )
+    );
+  }
+
+  const counts = countStatuses(checks);
+  return {
+    ok: counts.fail === 0,
+    counts,
+    checks,
+  };
+}
+
+function resolveDiagnosticsPat(
+  explicit: string | undefined,
+  env: Record<string, string | undefined>
+): string | undefined {
+  const candidate =
+    explicit ??
+    env.SHOPIER_PAT ??
+    env.SHOPIER_PERSONAL_ACCESS_TOKEN ??
+    env.SHOPIER_ACCESS_TOKEN;
+
+  return typeof candidate === 'string' && candidate.trim() !== '' ? candidate.trim() : undefined;
+}
+
+function formatLiveError(error: unknown): string {
+  if (error instanceof ShopierError) {
+    const status = typeof error.details?.status === 'number' ? ` (HTTP ${error.details.status})` : '';
+    return `${error.message}${status}`;
+  }
+
+  return error instanceof Error ? error.message : String(error);
 }
 
 function checkPat(env: Record<string, string | undefined>): ShopierDiagnosticCheck {

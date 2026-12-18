@@ -94,7 +94,7 @@ const event = verifyAndParseWebhook({
 
 ## Test Locally
 
-Use the companion [shopier-playground](https://github.com/nopeion/shopier-playground) repo after `@nopeion/shopier` 2.0.0 is available from npm:
+Use the companion [shopier-playground](https://github.com/nopeion/shopier-playground) repo to exercise checkout, REST endpoints, webhooks, and OSB locally:
 
 ```bash
 git clone https://github.com/nopeion/shopier-playground.git

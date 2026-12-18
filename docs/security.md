@@ -19,6 +19,7 @@ const event = verifyAndParseWebhook({
   webhookToken: process.env.SHOPIER_WEBHOOK_TOKEN,
   headers: req.headers,
   body: rawBody,
+  toleranceSec: 300, // reject stale/replayed timestamps older than 5 minutes
 });
 ```
 

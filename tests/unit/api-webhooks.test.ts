@@ -162,6 +162,102 @@ describe('PAT API client and REST webhook helpers', () => {
         data: { id: 'product-1' },
       });
   });
+
+  it('should enforce optional timestamp replay tolerance when toleranceSec is configured', () => {
+    const token = 'webhook-token';
+    const body = JSON.stringify({ id: 'order-1' });
+    const signature = createHmac('sha256', token).update(body).digest('hex');
+    const fixedNowMs = 1_710_000_000_000;
+
+    expect(
+      verifyWebhook({
+        webhookToken: token,
+        body,
+        headers: {
+          'shopier-signature': signature,
+          'shopier-timestamp': '1709999900',
+        },
+        toleranceSec: 300,
+        now: () => fixedNowMs,
+      }).verified
+    ).toBe(true);
+
+    expect(
+      verifyWebhook({
+        webhookToken: token,
+        body,
+        headers: {
+          'shopier-signature': signature,
+          'shopier-timestamp': new Date(fixedNowMs - 60_000).toISOString(),
+        },
+        toleranceSec: 300,
+        now: () => fixedNowMs,
+      }).verified
+    ).toBe(true);
+
+    expect(() =>
+      verifyWebhook({
+        webhookToken: token,
+        body,
+        headers: {
+          'shopier-signature': signature,
+          'shopier-timestamp': '1709999000',
+        },
+        toleranceSec: 300,
+        now: () => fixedNowMs,
+      })
+    ).toThrow(SignatureValidationError);
+
+    expect(() =>
+      verifyWebhook({
+        webhookToken: token,
+        body,
+        headers: {
+          'shopier-signature': signature,
+        },
+        toleranceSec: 300,
+        now: () => fixedNowMs,
+      })
+    ).toThrow(SignatureValidationError);
+
+    expect(() =>
+      verifyWebhook({
+        webhookToken: token,
+        body,
+        headers: {
+          'shopier-signature': signature,
+          'shopier-timestamp': 'not-a-timestamp',
+        },
+        toleranceSec: 300,
+        now: () => fixedNowMs,
+      })
+    ).toThrow(SignatureValidationError);
+
+    expect(() =>
+      verifyWebhook({
+        webhookToken: token,
+        body,
+        headers: {
+          'shopier-signature': signature,
+          'shopier-timestamp': '1710000000',
+        },
+        toleranceSec: -1,
+        now: () => fixedNowMs,
+      })
+    ).toThrow(ValidationError);
+
+    const verifier = new ShopierWebhookVerifier({
+      webhookToken: token,
+      toleranceSec: 60,
+      now: () => fixedNowMs,
+    });
+    expect(
+      verifier.verify(
+        { 'shopier-signature': signature, 'shopier-timestamp': String(fixedNowMs) },
+        body
+      ).verified
+    ).toBe(true);
+  });
 });
 
 function jsonResponse(body: unknown, status = 200): Response {

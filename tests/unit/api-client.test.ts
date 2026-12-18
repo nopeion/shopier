@@ -103,6 +103,40 @@ describe('ShopierApiClient', () => {
 
       expect(initOf(fetcher).headers).toMatchObject({ Authorization: 'Bearer padded-token' });
     });
+
+    it('should resolve a named PAT credential via credentialName', async () => {
+      const prev = process.env.SHOPIER_PAT_PRIMARY;
+      process.env.SHOPIER_PAT_PRIMARY = 'named-pat-token';
+
+      try {
+        const { client, fetcher } = createClient({ credentialName: 'primary' });
+        await client.balance.get();
+        expect(initOf(fetcher).headers).toMatchObject({ Authorization: 'Bearer named-pat-token' });
+      } finally {
+        if (prev === undefined) {
+          delete process.env.SHOPIER_PAT_PRIMARY;
+        } else {
+          process.env.SHOPIER_PAT_PRIMARY = prev;
+        }
+      }
+    });
+
+    it('should resolve a PAT credential via envPrefix', async () => {
+      const prev = process.env.CUSTOM_STORE_PAT;
+      process.env.CUSTOM_STORE_PAT = 'prefixed-pat-token';
+
+      try {
+        const { client, fetcher } = createClient({ envPrefix: 'CUSTOM_STORE' });
+        await client.balance.get();
+        expect(initOf(fetcher).headers).toMatchObject({ Authorization: 'Bearer prefixed-pat-token' });
+      } finally {
+        if (prev === undefined) {
+          delete process.env.CUSTOM_STORE_PAT;
+        } else {
+          process.env.CUSTOM_STORE_PAT = prev;
+        }
+      }
+    });
   });
 
   describe('base url handling', () => {
@@ -1027,6 +1061,228 @@ describe('ShopierApiClient', () => {
 
       expect(initOf(fetcher).body).toBe('null');
       expect(initOf(fetcher).headers).toMatchObject({ 'Content-Type': 'application/json' });
+    });
+
+    it('should support live Shopier v1 additions (hepsijet, dateUpdated filters, asc/desc sort)', async () => {
+      const { client, fetcher } = createClient({ personalAccessToken: 'pat' });
+
+      await client.orders.fulfill('order-1', { shippingCompany: 'hepsijet', trackingNumber: 'HJ123' });
+      await client.products.list({
+        dateUpdatedStart: '2026-01-01T00:00:00Z',
+        dateUpdatedEnd: '2026-12-31T23:59:59Z',
+      });
+      await client.categories.list({ sort: 'asc' });
+      await client.webhooks.list({ sort: 'desc' });
+
+      expect(fetcher.mock.calls[0][1]?.body).toBe(
+        JSON.stringify({ fulfillments: { shippingCompany: 'hepsijet', trackingNumber: 'HJ123' } })
+      );
+      expect(fetcher.mock.calls[1][0]).toBe(
+        `${BASE}/products?dateUpdatedStart=2026-01-01T00%3A00%3A00Z&dateUpdatedEnd=2026-12-31T23%3A59%3A59Z`
+      );
+      expect(fetcher.mock.calls[2][0]).toBe(`${BASE}/categories?sort=asc`);
+      expect(fetcher.mock.calls[3][0]).toBe(`${BASE}/webhooks?sort=desc`);
+    });
+
+    it('should strip prototype pollution keys from API JSON responses', async () => {
+      const { client } = createClient(
+        { personalAccessToken: 'pat' },
+        () =>
+          new Response('{"id":"p-1","__proto__":{"polluted":true},"constructor":{"bad":1}}', {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+      );
+
+      const result = await client.request<Record<string, unknown>>('/products/p-1');
+
+      expect(result.id).toBe('p-1');
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(result, '__proto__')).toBe(false);
+    });
+  });
+
+  describe('requestWithMeta and pagination', () => {
+    it('should return response headers and parsed Shopier pagination metadata', async () => {
+      const { client } = createClient(
+        { personalAccessToken: 'pat' },
+        () =>
+          new Response(JSON.stringify([{ id: 'p-1' }]), {
+            status: 200,
+            headers: {
+              'content-type': 'application/json',
+              'Shopier-Pagination-Page': '2',
+              'Shopier-Pagination-Limit': '25',
+              'Shopier-Pagination-Total-Pages': '4',
+              'Shopier-Pagination-Total-Items': '90',
+              'Shopier-Sort-By': 'dateCreated',
+              'Shopier-Sort-Order': 'desc',
+            },
+          })
+      );
+
+      const response = await client.requestWithMeta<Array<{ id: string }>>('/products', {
+        query: { page: 2, limit: 25 },
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.data).toEqual([{ id: 'p-1' }]);
+      expect(response.headers['content-type']).toBe('application/json');
+      expect(response.pagination).toEqual({
+        page: 2,
+        limit: 25,
+        totalPages: 4,
+        totalItems: 90,
+        sortBy: 'dateCreated',
+        sortOrder: 'desc',
+      });
+    });
+
+    it('should ignore malformed or negative pagination headers', async () => {
+      const { client } = createClient(
+        { personalAccessToken: 'pat' },
+        () =>
+          new Response(JSON.stringify([]), {
+            status: 200,
+            headers: {
+              'Shopier-Pagination-Page': 'not-a-number',
+              'Shopier-Pagination-Limit': '-5',
+              'Shopier-Sort-By': '   ',
+            },
+          })
+      );
+
+      const response = await client.requestWithMeta<unknown[]>('/products');
+
+      expect(response.pagination).toEqual({});
+    });
+
+    it('should iterate all pages using Shopier-Pagination-Total-Pages header', async () => {
+      let calls = 0;
+      const { client, fetcher } = createClient({ personalAccessToken: 'pat' }, () => {
+        calls += 1;
+        return new Response(JSON.stringify([{ id: `item-${calls}` }]), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'Shopier-Pagination-Page': String(calls),
+            'Shopier-Pagination-Total-Pages': '2',
+          },
+        });
+      });
+
+      const items: Array<{ id: string }> = [];
+      for await (const item of client.paginate<{ id: string }>('products', { productType: 'digital' }, { limit: 1 })) {
+        items.push(item);
+      }
+
+      expect(items).toEqual([{ id: 'item-1' }, { id: 'item-2' }]);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(fetcher.mock.calls[0][0]).toBe(`${BASE}/products?productType=digital&page=1&limit=1`);
+      expect(fetcher.mock.calls[1][0]).toBe(`${BASE}/products?productType=digital&page=2&limit=1`);
+    });
+
+    it('should stop pagination when fewer items than limit are returned without totalPages', async () => {
+      let calls = 0;
+      const { client, fetcher } = createClient({ personalAccessToken: 'pat' }, () => {
+        calls += 1;
+        const pageItems = calls === 1 ? [{ id: '1' }, { id: '2' }] : [{ id: '3' }];
+        return jsonResponse(pageItems);
+      });
+
+      const items: Array<{ id: string }> = [];
+      for await (const item of client.paginate<{ id: string }>('/products', { limit: 2 })) {
+        items.push(item);
+      }
+
+      expect(items).toEqual([{ id: '1' }, { id: '2' }, { id: '3' }]);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+
+    it('should stop pagination on empty or non-array response and honour maxPages and startPage', async () => {
+      const { client: emptyClient } = createClient({ personalAccessToken: 'pat' }, () => jsonResponse({ not: 'array' }));
+      const emptyItems: unknown[] = [];
+      for await (const item of emptyClient.paginate('/products')) {
+        emptyItems.push(item);
+      }
+      expect(emptyItems).toEqual([]);
+
+      let pageCalls = 0;
+      const { client: cappedClient, fetcher } = createClient({ personalAccessToken: 'pat' }, () => {
+        pageCalls += 1;
+        return jsonResponse([{ id: `p-${pageCalls}` }]);
+      });
+      const cappedItems: Array<{ id: string }> = [];
+      for await (const item of cappedClient.paginate<{ id: string }>('/products', undefined, {
+        startPage: 3,
+        maxPages: 2,
+      })) {
+        cappedItems.push(item);
+      }
+      expect(cappedItems).toEqual([{ id: 'p-1' }, { id: 'p-2' }]);
+      expect(fetcher.mock.calls[0][0]).toBe(`${BASE}/products?page=3`);
+      expect(fetcher.mock.calls[1][0]).toBe(`${BASE}/products?page=4`);
+    });
+
+    it('should validate paginate options and enforce order date range on /orders', async () => {
+      const { client } = createClient({ personalAccessToken: 'pat' }, () => jsonResponse([]));
+
+      await expect(async () => {
+        for await (const _ of client.paginate('/products', {}, { startPage: 0 })) {
+          // unreachable
+        }
+      }).rejects.toThrow(ValidationError);
+
+      await expect(async () => {
+        for await (const _ of client.paginate('/products', {}, { maxPages: 0 })) {
+          // unreachable
+        }
+      }).rejects.toThrow(ValidationError);
+
+      await expect(async () => {
+        for await (const _ of client.paginate('/orders')) {
+          // unreachable
+        }
+      }).rejects.toThrow(ValidationError);
+
+      const orders: unknown[] = [];
+      for await (const order of client.paginate('/orders', { dateStart: '2026-01-01T00:00:00Z' })) {
+        orders.push(order);
+      }
+      expect(orders).toEqual([]);
+    });
+  });
+
+  describe('recursive safe error redaction', () => {
+    it('should redact nested sensitive fields and guard against circular references', () => {
+      const circular: Record<string, unknown> = { email: 'buyer@example.com' };
+      circular.self = circular;
+
+      const error = new ShopierError('Failed', 'TEST', {
+        authorization: 'Bearer secret-token',
+        body: {
+          customer: {
+            email: 'buyer@example.com',
+            phone: '+905551112233',
+            name: 'Ada',
+          },
+          items: [{ token: 'nested-token', id: 'item-1' }],
+        },
+        circular,
+      });
+
+      const safe = error.getSafeDetails() as Record<string, unknown>;
+      expect(safe.authorization).toBe('[REDACTED]');
+      expect(safe.body).toEqual({
+        customer: {
+          email: '[REDACTED]',
+          phone: '[REDACTED]',
+          name: 'Ada',
+        },
+        items: [{ token: '[REDACTED]', id: 'item-1' }],
+      });
+      expect((safe.circular as Record<string, unknown>).email).toBe('[REDACTED]');
+      expect((safe.circular as Record<string, unknown>).self).toBe('[Circular]');
     });
   });
 });

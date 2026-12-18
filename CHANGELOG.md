@@ -4,6 +4,29 @@ All notable changes to `@nopeion/shopier` are documented in this file. Releases 
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-18
+
+### Added
+
+- **Pagination metadata & async iterator:** `ShopierApiClient#requestWithMeta()` returns HTTP status, lowercased headers, and parsed `Shopier-Pagination-*` / `Shopier-Sort-*` metadata. `ShopierApiClient#paginate()` streams paginated endpoints page by page with `startPage`, `limit`, `maxPages`, and `AbortSignal` support.
+- **Shopier OAuth 2.0 client (`@nopeion/shopier/oauth`):** Added `ShopierOAuthClient`, `buildShopierOAuthUrl`, `generateOAuthState`, and `SHOPIER_OAUTH_SCOPES` supporting Shopier's documented authorization code flow (`shopier.com/m/login.php`), port `8443` token/revoke endpoints, single-use refresh token rotation, and all 13 documented scopes.
+- **Typed webhook event routing:** Added `ShopierWebhookEventMap` so `ShopierWebhookRouter#on('order.created', ...)` (and all 7 documented events) automatically infer the corresponding payload type (`ShopierOrder`, `ShopierProduct`, `ShopierRefund`).
+- **Webhook replay protection:** Added optional `toleranceSec` (and `now` clock override) on `verifyWebhook`, `verifyAndParseWebhook`, `ShopierWebhookVerifier`, and `ShopierWebhookRouter` to validate `Shopier-Timestamp`.
+- **Named PAT resolution in `ShopierApiClient`:** `ShopierApiConfig` now accepts `credentialName` and `envPrefix`, matching `ShopierOsbClient`.
+- **Live diagnostics CLI:** Added `runLiveShopierDiagnostics()` and `shopier doctor --live` / `--json` flags to verify live `GET /shop/owner` and `GET /balance` access.
+- **Live Shopier API v1 type alignment:** Added `'hepsijet'` to `ShopierShippingCompany`, exported `ShopierContractedShippingCompany` (`'yurtici' | 'mng' | 'ptt'`), added `dateUpdatedStart` / `dateUpdatedEnd` filters to `ShopierListProductsParams`, and added `ShopierBasicListParams` (`sort?: 'asc' | 'desc'`) for `categories.list()` and `webhooks.list()`.
+- Re-exported `safeJsonParse` and `safeJsonReviver` from the root `@nopeion/shopier` entrypoint.
+
+### Security
+
+- **Recursive error log redaction:** `ShopierError#getSafeDetails()` and `toSafeJSON()` now redact sensitive keys (`email`, `phone`, `value`, `password`, `secret`, `token`, `apiSecret`, `apiKey`, `authorization`) recursively across nested objects and arrays with circular-reference protection.
+- Switched `ShopierApiClient` JSON response parsing to `safeJsonParse` for consistent prototype pollution hardening across all surfaces.
+
+### Changed
+
+- Updated toolchain dependencies (`typescript` 6.x, `tsup` 9.x, `jest` 30.5, `ts-jest` 29.4.15, `fast-check` 5.x, `@types/node` 24.x) and updated CI matrix to active Node LTS versions (`22`, `24`) with zero `npm audit` vulnerabilities.
+- Removed unused legacy v1 signature helpers (`generatePaymentSignature`, `generateCallbackSignature`) from internal `src/core/signature.ts`.
+
 ## [2.2.0] - 2026-08-01
 
 ### Added

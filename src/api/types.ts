@@ -22,9 +22,11 @@ export const RETRYABLE_STATUSES: readonly number[] = [408, 500, 502, 503, 504];
 export type ShopierHttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 export type ShopierCurrencyCode = 'TRY' | 'USD' | 'EUR';
 export type ShopierSortDirection = 'dateAsc' | 'dateDesc';
+export type ShopierBasicSortDirection = 'asc' | 'desc';
 export type ShopierProductType = 'physical' | 'digital';
 export type ShopierShippingPayer = 'sellerPays' | 'buyerPays';
 export type ShopierStockStatus = 'inStock' | 'outOfStock';
+export type ShopierContractedShippingCompany = 'yurtici' | 'mng' | 'ptt';
 export type ShopierShippingCompany =
   | 'yurtici'
   | 'mng'
@@ -38,6 +40,7 @@ export type ShopierShippingCompany =
   | 'pts'
   | 'aramex'
   | 'interGlobal'
+  | 'hepsijet'
   | 'other';
 export type ShopierWebhookEventType =
   | 'product.created'
@@ -110,6 +113,10 @@ export interface ShopierApiConfig {
   personalAccessToken?: string;
   pat?: string;
   accessToken?: string;
+  /** Resolve a named PAT environment variable set (e.g. `primary` -> `SHOPIER_PAT_PRIMARY`). */
+  credentialName?: string;
+  /** Optional custom env var prefix (e.g. `MY_SHOP` -> `MY_SHOP_PAT`). */
+  envPrefix?: string;
   baseUrl?: string;
   fetch?: typeof fetch;
   /** Timeout for a single attempt, not for the retried sequence. Defaults to 15000ms. */
@@ -149,9 +156,50 @@ export interface ShopierListParams {
   sort?: ShopierSortDirection;
 }
 
+/**
+ * Pagination and sorting parameters for endpoints that sort with `asc` / `desc`
+ * rather than `dateAsc` / `dateDesc` (such as `GET /categories` and `GET /webhooks`).
+ */
+export interface ShopierBasicListParams {
+  limit?: number;
+  page?: number;
+  sort?: ShopierBasicSortDirection;
+}
+
 export interface ShopierDateRangeParams extends ShopierListParams {
   dateStart?: string;
   dateEnd?: string;
+}
+
+/**
+ * Pagination and sort metadata parsed from Shopier `Shopier-Pagination-*`
+ * and `Shopier-Sort-*` HTTP response headers.
+ */
+export interface ShopierPaginationMeta {
+  page?: number;
+  limit?: number;
+  totalPages?: number;
+  totalItems?: number;
+  sortBy?: string;
+  sortOrder?: string;
+}
+
+export interface ShopierApiResponseWithMeta<T> {
+  data: T;
+  status: number;
+  headers: Record<string, string>;
+  pagination: ShopierPaginationMeta;
+}
+
+export interface ShopierPaginateOptions {
+  /** 1-based starting page. Defaults to 1. */
+  startPage?: number;
+  /** Page size (Shopier accepts 1..50). */
+  limit?: number;
+  /** Optional safety cap on the maximum number of pages fetched. */
+  maxPages?: number;
+  /** Optional AbortSignal forwarded to every page request. */
+  signal?: AbortSignal;
 }
 
 export interface ShopierBalance extends ShopierApiResource {
@@ -424,6 +472,8 @@ export interface ShopierProduct extends ShopierApiResource {
 }
 
 export interface ShopierListProductsParams extends ShopierDateRangeParams {
+  dateUpdatedStart?: string;
+  dateUpdatedEnd?: string;
   productType?: ShopierProductType;
   shippingPayer?: ShopierShippingPayer;
   stockStatus?: ShopierStockStatus;
@@ -498,6 +548,7 @@ export interface ShopierShipping extends ShopierApiResource {
 
 export interface ShopierCreateShippingInput {
   orderId: string;
+  /** Contracted shipping endpoints document `'yurtici' | 'mng' | 'ptt'`. */
   company: ShopierShippingCompany;
   type?: 'firstShipment' | 'secondShipment' | 'returnShipment';
 }
@@ -649,7 +700,7 @@ export interface ShopierShopApi {
 }
 
 export interface ShopierWebhooksApi {
-  list: (params?: ShopierListParams) => Promise<ShopierWebhookSubscription[]>;
+  list: (params?: ShopierBasicListParams) => Promise<ShopierWebhookSubscription[]>;
   create: (input: ShopierCreateWebhookInput, options?: ShopierCreateOptions) => Promise<ShopierWebhookSubscription>;
   delete: (webhookId: string) => Promise<void>;
 }

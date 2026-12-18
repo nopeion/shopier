@@ -9,9 +9,18 @@
 
 export { ShopierOsbClient, verifyOsb, parseOsbPayload, handleOsb } from './osb';
 export { ShopierApiClient, createIdempotencyKey } from './api';
+export {
+  ShopierOAuthClient,
+  buildShopierOAuthUrl,
+  generateOAuthState,
+  SHOPIER_OAUTH_SCOPES,
+  DEFAULT_OAUTH_AUTHORIZE_URL,
+  DEFAULT_OAUTH_TOKEN_URL,
+  DEFAULT_OAUTH_REVOKE_URL,
+} from './oauth';
 export { verifyWebhook, parseWebhookEvent, verifyAndParseWebhook, ShopierWebhookVerifier, ShopierWebhookRouter } from './webhooks';
 export { ShopierPaymentFlow, buildHostedCheckoutHtml, buildFastPayHtml } from './payments';
-export { runShopierDiagnostics, formatShopierDiagnostics } from './diagnostics';
+export { runShopierDiagnostics, runLiveShopierDiagnostics, formatShopierDiagnostics } from './diagnostics';
 export {
   createHtmlResponse,
   createJsonResponse,
@@ -62,6 +71,11 @@ export type {
   ShopierApiConfig,
   ShopierApiRequestOptions,
   ShopierApiErrorBody,
+  ShopierApiResponseWithMeta,
+  ShopierPaginationMeta,
+  ShopierPaginateOptions,
+  ShopierBasicListParams,
+  ShopierBasicSortDirection,
   ShopierRetryOptions,
   ShopierRetryContext,
   ShopierFailureReason,
@@ -107,11 +121,22 @@ export type {
   ShopierCurrencyCode,
   ShopierProductType,
   ShopierShippingPayer,
+  ShopierContractedShippingCompany,
   ShopierShippingCompany,
 } from './api';
 
 export type {
+  ShopierOAuthScope,
+  ShopierOAuthConfig,
+  BuildOAuthAuthorizeUrlOptions,
+  OAuthAuthorizeUrlResult,
+  ShopierOAuthTokenResult,
+} from './oauth';
+
+export type {
   VerifyWebhookOptions,
+  ShopierWebhookVerifierOptions,
+  ShopierWebhookEventMap,
   ShopierWebhookEvent,
   VerifyWebhookResult,
   ShopierWebhookHeaders,
@@ -139,6 +164,7 @@ export type {
   ShopierDiagnosticRequirement,
   ShopierDiagnosticCheck,
   ShopierDiagnosticsOptions,
+  ShopierLiveDiagnosticsOptions,
   ShopierDiagnosticsResult,
 } from './diagnostics';
 
@@ -173,4 +199,4 @@ export {
 } from './errors';
 
 // Utilities
-export { escapeHtml } from './utils';
+export { escapeHtml, safeJsonParse, safeJsonReviver } from './utils';

@@ -14,15 +14,16 @@ TypeScript/Node.js SDK for Shopier PAT checkout flows, REST API calls, REST webh
 
 - PAT checkout flow that creates Shopier products and can open Shopier hosted checkout.
 - PAT REST API client for balance, categories, discounts, orders, payouts, products, refunds, selections, shippings, shop settings, variations, and webhook subscriptions.
+- Response pagination metadata (`requestWithMeta`) and async pagination (`client.paginate(...)`) using Shopier's `Shopier-Pagination-*` headers.
+- Shopier OAuth 2.0 client (`@nopeion/shopier/oauth`) for App Store apps (authorization URL, code exchange, single-use refresh token rotation, and token revocation).
 - Automatic retry with exponential backoff and `Retry-After` support for idempotent requests, plus an opt-in escape hatch for POST.
 - Automatic refund creation through `client.refunds.create()` / `client.createRefund()`.
-- REST webhook HMAC-SHA256 verification and typed event parsing.
+- REST webhook HMAC-SHA256 verification, optional timestamp replay protection (`toleranceSec`), and strongly typed event routing (`ShopierWebhookRouter`).
 - OSB `res` + `hash` verification and payload normalization.
-- Hardened JSON parsing (Prototype Pollution protection) for OSB and Webhook payload processing.
+- Hardened JSON parsing (Prototype Pollution protection via `safeJsonParse`) across REST API, OSB, and Webhook payloads, plus recursive sensitive-field redaction in `ShopierError#toSafeJSON()`.
 - Parallelized batch execution (chunked Promise.all) for mass product cleanup operations.
-- Modular core architecture for zero-breakage external imports.
-- Diagnostics, webhook router, framework response helpers, and test fixtures for real integrations.
-- Named credential support for PAT and OSB credentials.
+- Diagnostics (`shopier doctor --live` / `--json`), framework response helpers, and test fixtures for real integrations.
+- Named credential support for both `ShopierApiClient` and `ShopierOsbClient`.
 - ESM, CommonJS, and TypeScript declaration output.
 
 ## Compatibility
@@ -32,9 +33,10 @@ TypeScript/Node.js SDK for Shopier PAT checkout flows, REST API calls, REST webh
 | PAT hosted checkout | Supported | `ShopierPaymentFlow#createPaymentLink()` creates a product through PAT; `paymentUrl` is the product page and `checkoutHtml` opens checkout. |
 | Existing product checkout | Supported | `buildHostedCheckoutHtml()` opens hosted checkout for a product you already manage in Shopier. |
 | OSB | Supported | `verifyOsb`, `handleOsb`, and `ShopierOsbClient`. |
-| PAT REST API | Supported | Bearer token client for documented `api.shopier.com/v1` endpoints. |
+| PAT REST API | Supported | Bearer token client for documented `api.shopier.com/v1` endpoints, pagination headers, and async `paginate()`. |
+| OAuth 2.0 | Supported | `ShopierOAuthClient` (`@nopeion/shopier/oauth`) for App Store authorization code, token refresh, and revocation. |
 | Refunds | Supported | List, get, and create refund requests. `create()`'s error responses are not fully reliable — see the warning in [PAT REST API](#pat-rest-api). |
-| REST webhooks | Supported | Verify `Shopier-Signature`, parse event headers and payload. |
+| REST webhooks | Supported | Verify `Shopier-Signature`, enforce optional `toleranceSec` replay window, parse typed events. |
 | Sandbox mode | Not assumed | Use real credentials only in server-side local/test environments. |
 
 ## Install
@@ -140,7 +142,7 @@ console.log(payment.paymentUrl);
 import { ShopierApiClient } from '@nopeion/shopier';
 
 const client = new ShopierApiClient({
-  pat: process.env.SHOPIER_PAT,
+  pat: process.env.SHOPIER_PAT, // or { credentialName: 'primary' }
 });
 
 const orders = await client.orders.list({
@@ -148,6 +150,15 @@ const orders = await client.orders.list({
   limit: 10,
   fulfillmentStatus: 'unfulfilled',
 });
+
+// Read Shopier-Pagination-* response headers directly:
+const page = await client.requestWithMeta('/products', { query: { page: 1, limit: 50 } });
+console.log(page.pagination.totalPages, page.pagination.totalItems);
+
+// Or iterate across every page automatically:
+for await (const product of client.paginate('/products', { productType: 'digital' }, { limit: 50 })) {
+  console.log(product.id);
+}
 
 const order = await client.orders.get('order-id');
 const transaction = await client.orders.getTransaction('order-id');
@@ -251,6 +262,32 @@ const client = new ShopierApiClient({
 });
 ```
 
+## OAuth 2.0 (Shopier App Store)
+
+For apps distributed on the Shopier App Store, use `ShopierOAuthClient` (also available from `@nopeion/shopier/oauth`):
+
+```ts
+import { ShopierOAuthClient } from '@nopeion/shopier/oauth';
+
+const oauth = new ShopierOAuthClient({
+  clientId: process.env.SHOPIER_CLIENT_ID!,
+  clientSecret: process.env.SHOPIER_CLIENT_SECRET!,
+  redirectUri: 'https://app.example.com/oauth/callback',
+});
+
+// 1. Redirect merchant to Shopier authorization page
+const { url, state } = oauth.buildAuthorizationUrl({
+  scopes: ['orders:read', 'products:read', 'shop:read'],
+});
+
+// 2. Exchange authorization code (valid for 10 minutes)
+const tokens = await oauth.exchangeCode(code);
+const api = oauth.createApiClient(tokens.accessToken);
+
+// 3. Rotate single-use refresh token before the 3-day access token expires
+const rotated = await oauth.refreshToken(tokens.refreshToken!);
+```
+
 ## Webhooks
 
 ```ts
@@ -260,6 +297,7 @@ const event = verifyAndParseWebhook({
   webhookToken: process.env.SHOPIER_WEBHOOK_TOKEN,
   body: rawBody,
   headers: req.headers,
+  toleranceSec: 300, // optional: reject replayed requests outside a 5-minute window
 });
 
 switch (event.type) {
@@ -272,7 +310,7 @@ switch (event.type) {
 }
 ```
 
-Webhook signatures are computed with HMAC-SHA256 over the raw request body. Keep the raw body unmodified until verification is complete.
+Webhook signatures are computed with HMAC-SHA256 over the raw request body. Keep the raw body unmodified until verification is complete. Pass `toleranceSec` to also validate `Shopier-Timestamp` against replay attacks.
 
 ## OSB
 
@@ -294,6 +332,8 @@ if (result.verified) {
 
 ```bash
 shopier doctor
+shopier doctor --live
+shopier doctor --live --json
 ```
 
 ```ts
@@ -301,6 +341,7 @@ import {
   ShopierWebhookRouter,
   createPaymentResponse,
   handleWebhookRequest,
+  runLiveShopierDiagnostics,
   runShopierDiagnostics,
 } from '@nopeion/shopier';
 
@@ -309,8 +350,15 @@ const diagnostics = runShopierDiagnostics({
   imageUrl: 'https://cdn.example.com/cover.png',
 });
 
-const router = new ShopierWebhookRouter(process.env.SHOPIER_WEBHOOK_TOKEN);
+// Or probe GET /shop/owner and GET /balance with your PAT:
+const liveDiagnostics = await runLiveShopierDiagnostics();
+
+const router = new ShopierWebhookRouter({
+  webhookToken: process.env.SHOPIER_WEBHOOK_TOKEN,
+  toleranceSec: 300,
+});
 router.on('order.created', async (event) => {
+  // event.data is typed as ShopierOrder automatically
   await fulfillOrder(event.data);
 });
 
@@ -376,13 +424,17 @@ npm run build
 ```ts
 import {
   ShopierApiClient,
+  ShopierOAuthClient,
   ShopierOsbClient,
   ShopierPaymentFlow,
   ShopierWebhookRouter,
   buildHostedCheckoutHtml,
+  buildShopierOAuthUrl,
   createIdempotencyKey,
   ShopierWebhookVerifier,
+  runLiveShopierDiagnostics,
   runShopierDiagnostics,
+  safeJsonParse,
   verifyAndParseWebhook,
 } from '@nopeion/shopier';
 ```

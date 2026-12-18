@@ -134,6 +134,11 @@ function createMockResponse(response: MockShopierFetchResponse): Response {
       statusText: response.statusText ?? '',
       headers: {
         get: (name: string) => headers[Object.keys(headers).find((key) => key.toLowerCase() === name.toLowerCase()) ?? ''] ?? null,
+        forEach: (callback: (value: string, key: string) => void) => {
+          for (const [key, value] of Object.entries(headers)) {
+            callback(value, key);
+          }
+        },
       },
       text: async () => body ?? '',
     } as Response;

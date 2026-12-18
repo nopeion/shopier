@@ -20,7 +20,7 @@ module.exports = {
     // coverage improves; never lower them to make a red run pass.
     //
     // Note: Jest removes path-specific files from the `global` group, so these
-    // global numbers describe everything *except* src/api.ts. They read lower
+    // global numbers describe everything *except* src/api/client.ts. They read lower
     // than the printed "All files" row for that reason.
     coverageThreshold: {
         global: {
@@ -37,9 +37,15 @@ module.exports = {
         }
     },
     verbose: true,
+    transformIgnorePatterns: [
+        '/node_modules/(?!(fast-check|pure-rand)/)'
+    ],
     transform: {
-        '^.+\\.ts$': ['ts-jest', {
-            tsconfig: 'tsconfig.json'
+        '^.+\\.[tj]s$': ['ts-jest', {
+            tsconfig: {
+                allowJs: true,
+                types: ['node', 'jest']
+            }
         }]
     }
 };

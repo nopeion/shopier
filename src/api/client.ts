@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { resolvePatCredentials } from '../core/credentials';
 import {
   createShopierApiError,
   ShopierError,
@@ -6,6 +7,7 @@ import {
   ShopierApiRequestError,
   ValidationError,
 } from '../errors';
+import { safeJsonParse } from '../utils';
 import {
   ShopierHttpMethod,
   ShopierCurrencyCode,
@@ -23,8 +25,12 @@ import {
   ShopierApiRequestOptions,
   ShopierApiErrorBody,
   ShopierApiResource,
+  ShopierApiResponseWithMeta,
+  ShopierBasicListParams,
   ShopierListParams,
   ShopierDateRangeParams,
+  ShopierPaginateOptions,
+  ShopierPaginationMeta,
   ShopierBalance,
   ShopierTransaction,
   ShopierCategory,
@@ -98,7 +104,12 @@ export class ShopierApiClient {
   readonly baseUrl: string;
   readonly timeoutMs: number;
   readonly balance: ShopierBalanceApi;
-  readonly categories: ShopierCrudApi<ShopierCategory, ShopierCategoryInput, ShopierCategoryUpdateInput>;
+  readonly categories: ShopierCrudApi<
+    ShopierCategory,
+    ShopierCategoryInput,
+    ShopierCategoryUpdateInput,
+    ShopierBasicListParams
+  >;
   readonly discounts: ShopierDiscountsApi;
   readonly orders: ShopierOrdersApi;
   readonly payouts: ShopierPayoutsApi;
@@ -336,6 +347,18 @@ export class ShopierApiClient {
   }
 
   async request<T>(path: string, options: ShopierApiRequestOptions = {}): Promise<T> {
+    const response = await this.requestWithMeta<T>(path, options);
+    return response.data;
+  }
+
+  /**
+   * Like `request()`, but also returns the HTTP status, lowercased response
+   * headers, and parsed `Shopier-Pagination-*` / `Shopier-Sort-*` metadata.
+   */
+  async requestWithMeta<T>(
+    path: string,
+    options: ShopierApiRequestOptions = {}
+  ): Promise<ShopierApiResponseWithMeta<T>> {
     if (!this.fetcher) {
       throw new ShopierFetchUnavailableError(undefined, { runtime: 'fetch_missing' });
     }
@@ -405,13 +428,79 @@ export class ShopierApiClient {
     }
   }
 
+  /**
+   * Iterates across paginated Shopier list endpoints, yielding one item at a time.
+   * Stops when an empty page is returned, when `Shopier-Pagination-Total-Pages`
+   * is reached, when a page returns fewer items than `limit`, or when `maxPages`
+   * is reached.
+   */
+  async *paginate<T>(
+    path: string,
+    query: ShopierQueryParams = {},
+    options: ShopierPaginateOptions = {}
+  ): AsyncGenerator<T, void, undefined> {
+    const startPage = options.startPage ?? 1;
+    const maxPages = options.maxPages;
+    const limit = options.limit ?? (query as { limit?: number }).limit;
+
+    if (!Number.isInteger(startPage) || startPage < 1) {
+      throw new ValidationError('startPage must be a positive integer', { field: 'startPage' });
+    }
+
+    if (maxPages !== undefined && (!Number.isInteger(maxPages) || maxPages < 1)) {
+      throw new ValidationError('maxPages must be a positive integer', { field: 'maxPages' });
+    }
+
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+    if (normalizedPath === '/orders') {
+      requireOrderDateRange(query as ShopierListOrdersParams);
+    }
+
+    for (let page = startPage, fetched = 0; ; page += 1) {
+      const response = await this.requestWithMeta<T[]>(normalizedPath, {
+        query: {
+          ...query,
+          page,
+          ...(limit === undefined ? {} : { limit }),
+        },
+        signal: options.signal,
+      });
+
+      const items = Array.isArray(response.data) ? response.data : [];
+      if (items.length === 0) {
+        return;
+      }
+
+      for (const item of items) {
+        yield item;
+      }
+
+      fetched += 1;
+
+      if (maxPages !== undefined && fetched >= maxPages) {
+        return;
+      }
+
+      if (response.pagination.totalPages !== undefined) {
+        if (page >= response.pagination.totalPages) {
+          return;
+        }
+        continue;
+      }
+
+      if (limit !== undefined && items.length < limit) {
+        return;
+      }
+    }
+  }
+
   private async attempt<T>(
     url: string,
     method: ShopierHttpMethod,
     headers: Record<string, string>,
     body: string | undefined,
     externalSignal: AbortSignal | undefined
-  ): Promise<T> {
+  ): Promise<ShopierApiResponseWithMeta<T>> {
     const { signal, cleanup } = createRequestSignal(this.timeoutMs, externalSignal);
 
     try {
@@ -430,7 +519,12 @@ export class ShopierApiClient {
         });
       }
 
-      return responseBody as T;
+      return {
+        data: responseBody as T,
+        status: response.status,
+        headers: collectHeaders(response.headers),
+        pagination: extractPaginationMeta(response.headers),
+      };
     } catch (error) {
       if (error instanceof ShopierError) {
         throw error;
@@ -570,15 +664,55 @@ export function createIdempotencyKey(): string {
 }
 
 function resolveAccessToken(config: ShopierApiConfig): string | undefined {
-  const token =
-    config.personalAccessToken ??
-    config.pat ??
-    config.accessToken ??
-    process.env.SHOPIER_PAT ??
-    process.env.SHOPIER_PERSONAL_ACCESS_TOKEN ??
-    process.env.SHOPIER_ACCESS_TOKEN;
+  const explicitToken = config.personalAccessToken ?? config.pat ?? config.accessToken;
+  if (typeof explicitToken === 'string' && explicitToken.trim() !== '') {
+    return explicitToken.trim();
+  }
 
-  return typeof token === 'string' && token.trim() !== '' ? token.trim() : undefined;
+  try {
+    return resolvePatCredentials({
+      credentialName: config.credentialName,
+      envPrefix: config.envPrefix,
+    }).personalAccessToken;
+  } catch {
+    return undefined;
+  }
+}
+
+function collectHeaders(headers: Headers): Record<string, string> {
+  const result: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    result[key.toLowerCase()] = value;
+  });
+  return result;
+}
+
+function extractPaginationMeta(headers: Headers): ShopierPaginationMeta {
+  const meta: ShopierPaginationMeta = {};
+  const page = parseHeaderInt(headers.get('shopier-pagination-page'));
+  const limit = parseHeaderInt(headers.get('shopier-pagination-limit'));
+  const totalPages = parseHeaderInt(headers.get('shopier-pagination-total-pages'));
+  const totalItems = parseHeaderInt(headers.get('shopier-pagination-total-items'));
+  const sortBy = headers.get('shopier-sort-by')?.trim();
+  const sortOrder = headers.get('shopier-sort-order')?.trim();
+
+  if (page !== undefined) meta.page = page;
+  if (limit !== undefined) meta.limit = limit;
+  if (totalPages !== undefined) meta.totalPages = totalPages;
+  if (totalItems !== undefined) meta.totalItems = totalItems;
+  if (sortBy) meta.sortBy = sortBy;
+  if (sortOrder) meta.sortOrder = sortOrder;
+
+  return meta;
+}
+
+function parseHeaderInt(value: string | null): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  const parsed = Number.parseInt(value.trim(), 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
@@ -690,7 +824,7 @@ async function readResponseBody(response: Response): Promise<unknown> {
   }
 
   try {
-    return JSON.parse(text);
+    return safeJsonParse(text);
   } catch {
     return text;
   }
