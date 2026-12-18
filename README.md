@@ -1,4 +1,8 @@
-# @nopeion/shopier
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./.github/logo-light.svg" />
+  <img src="./.github/logo-light.svg" alt="@nopeion/shopier" height="54" />
+</picture>
 
 [![npm version](https://img.shields.io/npm/v/@nopeion/shopier?style=flat-square&color=7c3aed)](https://www.npmjs.com/package/@nopeion/shopier)
 [![npm downloads](https://img.shields.io/npm/dm/@nopeion/shopier?style=flat-square&color=10b981)](https://www.npmjs.com/package/@nopeion/shopier)
@@ -8,10 +12,9 @@
 [![Node.js](https://img.shields.io/node/v/@nopeion/shopier?style=flat-square)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](https://opensource.org/licenses/MIT)
 
-Zero-dependency TypeScript/Node.js SDK for Shopier PAT checkout flows, REST API v1, OAuth 2.0, REST webhooks, and OSB notifications.
+> Zero-dependency TypeScript/Node.js SDK for Shopier PAT checkout flows, REST API v1, OAuth 2.0, REST webhooks, and OSB notifications.
 
-> [!NOTE]
-> This package is an independent community SDK. It is not officially affiliated with Shopier.
+> **Note:** This package is an independent community SDK. It is not officially affiliated with Shopier.
 
 ## Features
 
@@ -173,8 +176,7 @@ const refund = await client.createRefund({
 });
 ```
 
-> [!WARNING]
-> A `refunds.create()` call can respond with a 500 even when Shopier actually started processing the refund. Observed live: the request returned `500 Internal server error`, a second attempt returned `400` with "there is a pending refund request about the order," and the shop dashboard showed the refund as processing, while both `orders.get()` and `refunds.list({ orderId })` still reported no refund at all. Do not treat a failed `refunds.create()` response as proof nothing happened, and do not retry it automatically for this reason (retry already excludes POST by default; see below). Check the Shopier dashboard, or wait and re-check `refunds.list()`, before assuming a retry is safe.
+> **Warning:** A `refunds.create()` call can respond with a 500 even when Shopier actually started processing the refund. Observed live: the request returned `500 Internal server error`, a second attempt returned `400` with "there is a pending refund request about the order," and the shop dashboard showed the refund as processing, while both `orders.get()` and `refunds.list({ orderId })` still reported no refund at all. Do not treat a failed `refunds.create()` response as proof nothing happened, and do not retry it automatically for this reason (retry already excludes POST by default; see below). Check the Shopier dashboard, or wait and re-check `refunds.list()`, before assuming a retry is safe.
 
 ### Endpoint Map
 
@@ -194,8 +196,7 @@ const refund = await client.createRefund({
 | `variations` | `list`, `create`, `get`, `update`, `delete` |
 | `webhooks` | `list`, `create`, `delete` |
 
-> [!NOTE]
-> Shopier's `/orders` endpoint returns an **empty array, not an error**, when neither `dateStart` nor `dateEnd` is given (confirmed against the live API). `orders.list()` guards against this: calling it without at least one of them throws a `ValidationError` immediately instead of silently returning zero results. Pass both as `YYYY-MM-DDTHH:mm:ssZ`.
+> **Note:** Shopier's `/orders` endpoint returns an **empty array, not an error**, when neither `dateStart` nor `dateEnd` is given (confirmed against the live API). `orders.list()` guards against this: calling it without at least one of them throws a `ValidationError` immediately instead of silently returning zero results. Pass both as `YYYY-MM-DDTHH:mm:ssZ`.
 >
 > ```ts
 > const orders = await client.orders.list({
@@ -251,8 +252,7 @@ await client.refunds.create(
 );
 ```
 
-> [!WARNING]
-> **This does not make the POST retryable, and it is not a safety mechanism.** We tested it live: two identical `products.create()` calls with the same `Idempotency-Key` created two separate products, so Shopier does not deduplicate on it. Supplying a key alone changes nothing about retry behaviour: you still need `retry: { retryNonIdempotent: true }` to retry that POST, and doing so is exactly as risky as without a key. Use `idempotencyKey` only for your own request tracing/correlation (for example, matching a log line back to a specific attempt), not as license to retry.
+> **Warning:** **This does not make the POST retryable, and it is not a safety mechanism.** We tested it live: two identical `products.create()` calls with the same `Idempotency-Key` created two separate products, so Shopier does not deduplicate on it. Supplying a key alone changes nothing about retry behaviour: you still need `retry: { retryNonIdempotent: true }` to retry that POST, and doing so is exactly as risky as without a key. Use `idempotencyKey` only for your own request tracing/correlation (for example, matching a log line back to a specific attempt), not as license to retry.
 
 `shouldRetry` replaces the default decision, and receives the default in `context.retryable` so you can build on it:
 

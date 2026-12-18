@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="430" height="72" viewBox="0 0 430 72" fill="none">
+  <defs>
+    <linearGradient id="shopierLight" x1="230" y1="10" x2="420" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <text x="2" y="53" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="52" letter-spacing="-1.6">
+    <tspan fill="#71717A" font-weight="300" font-size="44" dy="-2">@</tspan><tspan fill="#18181B" font-weight="300" dy="2">nopeion</tspan><tspan fill="#A1A1AA" font-weight="200" dx="2">/</tspan><tspan fill="url(#shopierLight)" font-weight="600" dx="1">shopier</tspan>
+  </text>
+</svg>
