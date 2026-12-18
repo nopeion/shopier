@@ -2,16 +2,16 @@
 
 ## Reporting a Vulnerability
 
-If you believe you found a vulnerability in `@nopeion/shopier`, please do not open a public issue with exploitable details.
+Do not open a public issue for a security problem. Report it privately on GitHub instead: open the repository's **Security** tab and choose **Report a vulnerability**, or go to <https://github.com/nopeion/shopier/security/advisories/new>.
 
-Report it privately by emailing nopeiondev@gmail.com with:
+Please include:
 
-- a short description of the issue,
-- affected package version,
+- the `@nopeion/shopier` and Node.js versions,
+- the affected area (PAT API client, payment flow, OAuth, REST webhooks, or OSB),
 - reproduction steps or proof of concept,
 - impact assessment, if known.
 
-You should receive an initial response within 72 hours. Valid reports will be handled with a fix, release notes, and a GitHub Security Advisory when appropriate.
+`@nopeion/shopier` has one maintainer, so reports are handled as time allows. Please allow time for a fix to ship before disclosing the problem.
 
 ## Supported Versions
 
