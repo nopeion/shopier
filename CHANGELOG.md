@@ -4,6 +4,13 @@ All notable changes to `@nopeion/shopier` are documented in this file. Releases 
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-18
+
+### Changed
+
+- Switched `SECURITY.md` vulnerability reporting to GitHub Private Security Advisories.
+- Cleaned up `README.md` footer and added `CONTRIBUTING.md`, GitHub issue templates, and npm Trusted Publishing (`release.yml`) with Sigstore provenance.
+
 ## [2.3.0] - 2026-12-18
 
 ### Added

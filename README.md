@@ -12,7 +12,7 @@
 [![Node.js](https://img.shields.io/node/v/@nopeion/shopier?style=flat-square)](https://nodejs.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](https://opensource.org/licenses/MIT)
 
-> Zero-dependency TypeScript/Node.js SDK for Shopier PAT checkout flows, REST API v1, OAuth 2.0, REST webhooks, and OSB notifications.
+> TypeScript SDK for Shopier REST API v1, checkout links, OAuth 2.0, webhooks, and OSB with zero dependencies.
 
 > **Note:** This package is an independent community SDK. It is not officially affiliated with Shopier.
 
