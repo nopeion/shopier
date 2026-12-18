@@ -1,11 +1,14 @@
 # @nopeion/shopier
 
-[![npm version](https://img.shields.io/npm/v/@nopeion/shopier.svg)](https://www.npmjs.com/package/@nopeion/shopier)
-[![npm downloads](https://img.shields.io/npm/dm/@nopeion/shopier.svg)](https://www.npmjs.com/package/@nopeion/shopier)
-[![install size](https://packagephobia.com/badge?p=@nopeion/shopier)](https://packagephobia.com/result?p=@nopeion/shopier)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![npm version](https://img.shields.io/npm/v/@nopeion/shopier?style=flat-square&color=7c3aed)](https://www.npmjs.com/package/@nopeion/shopier)
+[![npm downloads](https://img.shields.io/npm/dm/@nopeion/shopier?style=flat-square&color=10b981)](https://www.npmjs.com/package/@nopeion/shopier)
+[![unpacked size](https://img.shields.io/npm/unpacked-size/@nopeion/shopier?style=flat-square&color=0ea5e9)](https://www.npmjs.com/package/@nopeion/shopier)
+[![dependencies](https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square)](https://www.npmjs.com/package/@nopeion/shopier?activeTab=dependencies)
+[![CI](https://img.shields.io/github/actions/workflow/status/nopeion/shopier/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nopeion/shopier/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/node/v/@nopeion/shopier?style=flat-square)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow?style=flat-square)](https://opensource.org/licenses/MIT)
 
-TypeScript/Node.js SDK for Shopier PAT checkout flows, REST API calls, REST webhooks, and OSB notifications.
+Zero-dependency TypeScript/Node.js SDK for Shopier PAT checkout flows, REST API v1, OAuth 2.0, REST webhooks, and OSB notifications.
 
 > [!NOTE]
 > This package is an independent community SDK. It is not officially affiliated with Shopier.
@@ -377,26 +380,17 @@ import { createMockShopierFetch, createShopierWebhookFixture } from '@nopeion/sh
 
 ## Playground
 
-The companion [`shopier-playground`](https://github.com/nopeion/shopier-playground) repository provides a local UI for checkout, PAT order/refund calls, a products/categories catalog, a live webhook receiver (register a real URL and watch deliveries land, not just paste-and-verify), a retry/backoff demo that needs no Shopier account, and OSB verification.
+The companion [`shopier-playground`](https://github.com/nopeion/shopier-playground) repository is a **zero-build** local UI (only depends on `@nopeion/shopier` — plain Node.js + vanilla HTML/CSS/JS) for hosted checkout, orders/fulfillment/refunds, products/categories, shop/balance/payouts, a live webhook receiver & subscription manager, an offline retry/backoff demo, and OSB verification.
 
 ```bash
 git clone https://github.com/nopeion/shopier-playground.git
 cd shopier-playground
 npm install
 copy .env.example .env
-npm run dev
-```
-
-Open `http://localhost:3115` while developing.
-
-For a production-style run:
-
-```bash
-npm run build
 npm start
 ```
 
-Open `http://localhost:3000` unless `PORT` is set.
+Open `http://localhost:3115` (use `npm run dev` for `node --watch` auto-reload).
 
 See the [v2 migration guide](./docs/migration-v2.md) before upgrading from the classic checkout API.
 
