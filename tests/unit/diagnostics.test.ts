@@ -59,7 +59,7 @@ describe('diagnostics helpers', () => {
           headers: { 'content-type': 'application/json' },
         });
       }
-      return new Response(JSON.stringify({ currency: 'TRY', available: '120.50' }), {
+      return new Response(JSON.stringify([{ currency: 'TRY', amount: '120.50' }]), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });

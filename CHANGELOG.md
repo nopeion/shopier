@@ -14,12 +14,13 @@ All notable changes to `@nopeion/shopier` are documented in this file. Releases 
 - **Webhook replay protection:** Added optional `toleranceSec` (and `now` clock override) on `verifyWebhook`, `verifyAndParseWebhook`, `ShopierWebhookVerifier`, and `ShopierWebhookRouter` to validate `Shopier-Timestamp`.
 - **Named PAT resolution in `ShopierApiClient`:** `ShopierApiConfig` now accepts `credentialName` and `envPrefix`, matching `ShopierOsbClient`.
 - **Live diagnostics CLI:** Added `runLiveShopierDiagnostics()` and `shopier doctor --live` / `--json` flags to verify live `GET /shop/owner` and `GET /balance` access.
-- **Live Shopier API v1 type alignment:** Added `'hepsijet'` to `ShopierShippingCompany`, exported `ShopierContractedShippingCompany` (`'yurtici' | 'mng' | 'ptt'`), added `dateUpdatedStart` / `dateUpdatedEnd` filters to `ShopierListProductsParams`, and added `ShopierBasicListParams` (`sort?: 'asc' | 'desc'`) for `categories.list()` and `webhooks.list()`.
+- **Live Shopier API v1 type alignment:** Added `'hepsijet'` to `ShopierShippingCompany`, exported `ShopierContractedShippingCompany` (`'yurtici' | 'mng' | 'ptt'`), added `dateUpdatedStart` / `dateUpdatedEnd` filters to `ShopierListProductsParams`, added `ShopierBasicListParams` (`sort?: 'asc' | 'desc'`) for `categories.list()` and `webhooks.list()`, and aligned `balance.get()` (returns `ShopierBalance[]` with `amount`), `ShopierShopOwner`, `ShopierShopSettings`, `ShopierPayout`, and `ShopierProduct` with live Shopier API responses.
 - Re-exported `safeJsonParse` and `safeJsonReviver` from the root `@nopeion/shopier` entrypoint.
+- `new ShopierApiClient()` now accepts zero arguments when PAT environment variables are set (defaults `config` to `{}`).
 
 ### Security
 
-- **Recursive error log redaction:** `ShopierError#getSafeDetails()` and `toSafeJSON()` now redact sensitive keys (`email`, `phone`, `value`, `password`, `secret`, `token`, `apiSecret`, `apiKey`, `authorization`) recursively across nested objects and arrays with circular-reference protection.
+- **Recursive error log redaction:** `ShopierError#getSafeDetails()` and `toSafeJSON()` now redact sensitive keys (`email`, `phone`, `value`, `password`, `secret`, `token`, `apiSecret`, `apiKey`, `authorization`, `iban`) recursively across nested objects and arrays with circular-reference protection.
 - Switched `ShopierApiClient` JSON response parsing to `safeJsonParse` for consistent prototype pollution hardening across all surfaces.
 
 ### Changed
@@ -53,8 +54,8 @@ All notable changes to `@nopeion/shopier` are documented in this file. Releases 
 - Automatic retries in `ShopierApiClient` for transient failures: HTTP 408, 429, 500, 502, 503, 504, timeouts, and network errors. Backoff is exponential with jitter and honours a `Retry-After` header when Shopier sends one.
 - `retry` options on both the client config and individual requests: `maxRetries`, `baseDelayMs`, `maxDelayMs`, `retryNonIdempotent`, `shouldRetry`, and `onRetry`. Exported as `ShopierRetryOptions`, `ShopierRetryContext`, and `ShopierFailureReason`.
 - `error.details.reason` on API errors, distinguishing `http`, `timeout`, `aborted`, and `network` failures.
-- `idempotencyKey` option: every `create` method (`refunds.create`, `products.create`, `categories.create`, and so on, plus the `createRefund`/`createProduct`/`createWebhook` convenience methods) accepts a second `{ idempotencyKey }` argument, sent as the `Idempotency-Key` header. `createIdempotencyKey()` generates one. Exported as `ShopierCreateOptions`. **Does not affect retry behaviour** — see Fixed, below.
-- `orders.list()` now throws a `ValidationError` immediately when both `dateStart` and `dateEnd` are omitted, instead of silently sending a request Shopier answers with an empty array. **Breaking for any caller relying on that empty-array response** — pass at least one of `dateStart`/`dateEnd` (`YYYY-MM-DDTHH:mm:ssZ`). Scoped to `orders.list()` only; other date-ranged list endpoints (`payouts`, `refunds`, `products`, `balance.transactions`) are unguarded, since this was only confirmed live for orders.
+- `idempotencyKey` option: every `create` method (`refunds.create`, `products.create`, `categories.create`, and so on, plus the `createRefund`/`createProduct`/`createWebhook` convenience methods) accepts a second `{ idempotencyKey }` argument, sent as the `Idempotency-Key` header. `createIdempotencyKey()` generates one. Exported as `ShopierCreateOptions`. **Does not affect retry behaviour** (see Fixed, below).
+- `orders.list()` now throws a `ValidationError` immediately when both `dateStart` and `dateEnd` are omitted, instead of silently sending a request Shopier answers with an empty array. **Breaking for any caller relying on that empty-array response**: pass at least one of `dateStart`/`dateEnd` (`YYYY-MM-DDTHH:mm:ssZ`). Scoped to `orders.list()` only; other date-ranged list endpoints (`payouts`, `refunds`, `products`, `balance.transactions`) are unguarded, since this was only confirmed live for orders.
 
 ### Fixed
 
@@ -62,7 +63,7 @@ All notable changes to `@nopeion/shopier` are documented in this file. Releases 
 
 - A caller-supplied `AbortSignal` no longer leaks one listener per request, and cancelling now reports `Shopier API request was aborted` instead of misreporting a timeout.
 
-- **Safety fix:** supplying `idempotencyKey` no longer makes a POST eligible for retry on its own. It shipped that way under the assumption that Shopier deduplicates requests carrying an `Idempotency-Key` header; tested live, it does not — two identical `products.create()` calls with the same key created two separate products. Retrying a POST on the strength of a key alone could have created duplicate resources (a second refund, a second product) while looking safe. `retry: { retryNonIdempotent: true }` is now the only way to retry a POST, unchanged in risk from before this feature existed.
+- **Safety fix:** supplying `idempotencyKey` no longer makes a POST eligible for retry on its own. It shipped that way under the assumption that Shopier deduplicates requests carrying an `Idempotency-Key` header; tested live, it does not: two identical `products.create()` calls with the same key created two separate products. Retrying a POST on the strength of a key alone could have created duplicate resources (a second refund, a second product) while looking safe. `retry: { retryNonIdempotent: true }` is now the only way to retry a POST, unchanged in risk from before this feature existed.
 
 ### Changed
 
@@ -71,15 +72,15 @@ All notable changes to `@nopeion/shopier` are documented in this file. Releases 
 
 ### Documentation
 
-- Documented that `refunds.create()` can respond with a 500 even when Shopier actually started processing the refund, with the pending refund invisible from both `orders.get()` and `refunds.list()` until it resolves — confirmed live: a failed-looking create call left the dashboard showing "refund processing" that neither read endpoint reported.
+- Documented that `refunds.create()` can respond with a 500 even when Shopier actually started processing the refund, with the pending refund invisible from both `orders.get()` and `refunds.list()` until it resolves. Confirmed live: a failed-looking create call left the dashboard showing "refund processing" that neither read endpoint reported.
 
 ### Removed
 
-- Deleted the source files behind the classic checkout API that 2.0.0 already dropped from the public exports: `Shopier`, `ConfigManager`/`resolveConfig`, `validateConfig`/`validateBuyer`/`validateAmount`/`validateEmail`/`validatePhone`/`validateInstallment`, `resolveCheckoutCredentials`/`ShopierCheckoutCredentials`, `InvalidApiKeyError`/`InvalidApiSecretError`, the classic form renderers, the singular `webhook.ts`, and the `enums`/`types` modules that only they used. None of this was reachable from `@nopeion/shopier`'s exports or included in the published build; it was unused source left over from the 2.0.0 migration. `SHOPIER_API_KEY` and `SHOPIER_API_SECRET` were only ever read by this dead code — they have done nothing since 2.0.0. Use `SHOPIER_PAT` with `ShopierApiClient` instead; see [the v2 migration guide](./docs/migration-v2.md).
+- Deleted the source files behind the classic checkout API that 2.0.0 already dropped from the public exports: `Shopier`, `ConfigManager`/`resolveConfig`, `validateConfig`/`validateBuyer`/`validateAmount`/`validateEmail`/`validatePhone`/`validateInstallment`, `resolveCheckoutCredentials`/`ShopierCheckoutCredentials`, `InvalidApiKeyError`/`InvalidApiSecretError`, the classic form renderers, the singular `webhook.ts`, and the `enums`/`types` modules that only they used. None of this was reachable from `@nopeion/shopier`'s exports or included in the published build; it was unused source left over from the 2.0.0 migration. `SHOPIER_API_KEY` and `SHOPIER_API_SECRET` were only ever read by this dead code; they have done nothing since 2.0.0. Use `SHOPIER_PAT` with `ShopierApiClient` instead; see [the v2 migration guide](./docs/migration-v2.md).
 
 ### Migration
 
-- `orders.list()` now throws a `ValidationError` if you call it without `dateStart` or `dateEnd`. If you were calling it with neither, add at least one — Shopier was already returning an empty array in that case, so nothing you were relying on could have depended on the old behaviour succeeding with real data.
+- `orders.list()` now throws a `ValidationError` if you call it without `dateStart` or `dateEnd`. If you were calling it with neither, add at least one. Shopier was already returning an empty array in that case, so nothing you were relying on could have depended on the old behaviour succeeding with real data.
 
 ### Internal
 

@@ -41,6 +41,7 @@ describe('ShopierApiClient', () => {
 
   describe('credential resolution', () => {
     it('should reject a missing personal access token', () => {
+      expect(() => new ShopierApiClient()).toThrow(ValidationError);
       expect(() => new ShopierApiClient({})).toThrow(ValidationError);
     });
 
@@ -1266,6 +1267,9 @@ describe('ShopierApiClient', () => {
             phone: '+905551112233',
             name: 'Ada',
           },
+          bankAccount: {
+            iban: 'TR000000000000000000000000',
+          },
           items: [{ token: 'nested-token', id: 'item-1' }],
         },
         circular,
@@ -1278,6 +1282,9 @@ describe('ShopierApiClient', () => {
           email: '[REDACTED]',
           phone: '[REDACTED]',
           name: 'Ada',
+        },
+        bankAccount: {
+          iban: '[REDACTED]',
         },
         items: [{ token: '[REDACTED]', id: 'item-1' }],
       });

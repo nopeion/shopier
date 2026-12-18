@@ -152,9 +152,7 @@ export async function runLiveShopierDiagnostics(
 
   try {
     const balance = await client.balance.get();
-    const summary = balance.available !== undefined && balance.currency
-      ? `Balance readable (${balance.available} ${balance.currency} available).`
-      : 'Balance endpoint responded successfully.';
+    const summary = formatBalanceSummary(balance);
     checks.push(pass('liveBalance', 'Live balance access', summary));
   } catch (error) {
     checks.push(
@@ -173,6 +171,23 @@ export async function runLiveShopierDiagnostics(
     counts,
     checks,
   };
+}
+
+function formatBalanceSummary(balance: unknown): string {
+  const entries = Array.isArray(balance) ? balance : balance && typeof balance === 'object' ? [balance] : [];
+  const formatted = entries
+    .map((entry) => {
+      if (!entry || typeof entry !== 'object') return undefined;
+      const record = entry as Record<string, unknown>;
+      const value = record.amount ?? record.available ?? record.total;
+      const currency = record.currency;
+      return value !== undefined && typeof currency === 'string' ? `${value} ${currency}` : undefined;
+    })
+    .filter((item): item is string => Boolean(item));
+
+  return formatted.length > 0
+    ? `Balance readable (${formatted.join(', ')}).`
+    : 'Balance endpoint responded successfully.';
 }
 
 function resolveDiagnosticsPat(

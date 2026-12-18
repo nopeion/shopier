@@ -11,6 +11,7 @@ const SENSITIVE_FIELDS = [
   'apiSecret',
   'apiKey',
   'authorization',
+  'iban',
 ];
 
 /**

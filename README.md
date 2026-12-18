@@ -38,7 +38,7 @@ Zero-dependency TypeScript/Node.js SDK for Shopier PAT checkout flows, REST API 
 | OSB | Supported | `verifyOsb`, `handleOsb`, and `ShopierOsbClient`. |
 | PAT REST API | Supported | Bearer token client for documented `api.shopier.com/v1` endpoints, pagination headers, and async `paginate()`. |
 | OAuth 2.0 | Supported | `ShopierOAuthClient` (`@nopeion/shopier/oauth`) for App Store authorization code, token refresh, and revocation. |
-| Refunds | Supported | List, get, and create refund requests. `create()`'s error responses are not fully reliable — see the warning in [PAT REST API](#pat-rest-api). |
+| Refunds | Supported | List, get, and create refund requests. `create()`'s error responses are not fully reliable (see the warning in [PAT REST API](#pat-rest-api)). |
 | REST webhooks | Supported | Verify `Shopier-Signature`, enforce optional `toleranceSec` replay window, parse typed events. |
 | Sandbox mode | Not assumed | Use real credentials only in server-side local/test environments. |
 
@@ -174,7 +174,7 @@ const refund = await client.createRefund({
 ```
 
 > [!WARNING]
-> A `refunds.create()` call can respond with a 500 even when Shopier actually started processing the refund — observed live: the request returned `500 Internal server error`, a second attempt returned `400` with "there is a pending refund request about the order," and the shop dashboard showed the refund as processing, while both `orders.get()` and `refunds.list({ orderId })` still reported no refund at all. Do not treat a failed `refunds.create()` response as proof nothing happened, and do not retry it automatically for this reason (retry already excludes POST by default — see below). Check the Shopier dashboard, or wait and re-check `refunds.list()`, before assuming a retry is safe.
+> A `refunds.create()` call can respond with a 500 even when Shopier actually started processing the refund. Observed live: the request returned `500 Internal server error`, a second attempt returned `400` with "there is a pending refund request about the order," and the shop dashboard showed the refund as processing, while both `orders.get()` and `refunds.list({ orderId })` still reported no refund at all. Do not treat a failed `refunds.create()` response as proof nothing happened, and do not retry it automatically for this reason (retry already excludes POST by default; see below). Check the Shopier dashboard, or wait and re-check `refunds.list()`, before assuming a retry is safe.
 
 ### Endpoint Map
 
@@ -195,7 +195,7 @@ const refund = await client.createRefund({
 | `webhooks` | `list`, `create`, `delete` |
 
 > [!NOTE]
-> Shopier's `/orders` endpoint returns an **empty array, not an error**, when neither `dateStart` nor `dateEnd` is given — confirmed against the live API. `orders.list()` guards against this: calling it without at least one of them throws a `ValidationError` immediately instead of silently returning zero results. Pass both as `YYYY-MM-DDTHH:mm:ssZ`.
+> Shopier's `/orders` endpoint returns an **empty array, not an error**, when neither `dateStart` nor `dateEnd` is given (confirmed against the live API). `orders.list()` guards against this: calling it without at least one of them throws a `ValidationError` immediately instead of silently returning zero results. Pass both as `YYYY-MM-DDTHH:mm:ssZ`.
 >
 > ```ts
 > const orders = await client.orders.list({
@@ -204,7 +204,7 @@ const refund = await client.createRefund({
 > });
 > ```
 >
-> Other endpoints accepting `dateStart`/`dateEnd` (`payouts.list`, `refunds.list`, `products.list`, `balance.transactions.list`) are not guarded — this was only confirmed live for orders, so we didn't assume the same behavior elsewhere.
+> Other endpoints accepting `dateStart`/`dateEnd` (`payouts.list`, `refunds.list`, `products.list`, `balance.transactions.list`) are not guarded, since this was only confirmed live for orders and we didn't assume the same behavior elsewhere.
 
 ### Retries and rate limits
 
@@ -252,7 +252,7 @@ await client.refunds.create(
 ```
 
 > [!WARNING]
-> **This does not make the POST retryable, and it is not a safety mechanism.** We tested it live: two identical `products.create()` calls with the same `Idempotency-Key` created two separate products, so Shopier does not deduplicate on it. Supplying a key alone changes nothing about retry behaviour — you still need `retry: { retryNonIdempotent: true }` to retry that POST, and doing so is exactly as risky as without a key. Use `idempotencyKey` only for your own request tracing/correlation (for example, matching a log line back to a specific attempt), not as license to retry.
+> **This does not make the POST retryable, and it is not a safety mechanism.** We tested it live: two identical `products.create()` calls with the same `Idempotency-Key` created two separate products, so Shopier does not deduplicate on it. Supplying a key alone changes nothing about retry behaviour: you still need `retry: { retryNonIdempotent: true }` to retry that POST, and doing so is exactly as risky as without a key. Use `idempotencyKey` only for your own request tracing/correlation (for example, matching a log line back to a specific attempt), not as license to retry.
 
 `shouldRetry` replaces the default decision, and receives the default in `context.retryable` so you can build on it:
 
@@ -380,7 +380,7 @@ import { createMockShopierFetch, createShopierWebhookFixture } from '@nopeion/sh
 
 ## Playground
 
-The companion [`shopier-playground`](https://github.com/nopeion/shopier-playground) repository is a **zero-build** local UI (only depends on `@nopeion/shopier` — plain Node.js + vanilla HTML/CSS/JS) for hosted checkout, orders/fulfillment/refunds, products/categories, shop/balance/payouts, a live webhook receiver & subscription manager, an offline retry/backoff demo, and OSB verification.
+The companion [`shopier-playground`](https://github.com/nopeion/shopier-playground) repository is a **zero-build** local UI (plain Node.js + vanilla HTML/CSS/JS, only depending on `@nopeion/shopier`) for hosted checkout, orders/fulfillment/refunds, products/categories, shop/balance/payouts, a live webhook receiver & subscription manager, an offline retry/backoff demo, and OSB verification.
 
 ```bash
 git clone https://github.com/nopeion/shopier-playground.git

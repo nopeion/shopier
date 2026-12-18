@@ -204,6 +204,7 @@ export interface ShopierPaginateOptions {
 
 export interface ShopierBalance extends ShopierApiResource {
   currency?: ShopierCurrencyCode;
+  amount?: string;
   total?: string;
   available?: string;
   unavailable?: string;
@@ -386,8 +387,13 @@ export interface ShopierPayout extends ShopierApiResource {
   status?: string;
   dateCreated?: string;
   datePaid?: string;
+  amount?: number | string;
   total?: string;
   currency?: ShopierCurrencyCode;
+  destination?: {
+    type?: string;
+    iban?: string;
+  };
 }
 
 export interface ShopierProductMedia {
@@ -409,6 +415,7 @@ export interface ShopierProductPriceData {
   discount?: boolean;
   discountedPrice?: string;
   shippingPrice?: string;
+  vatPercent?: string;
 }
 
 export interface ShopierProductVariantInput {
@@ -467,7 +474,7 @@ export interface ShopierProduct extends ShopierApiResource {
   singleOption?: boolean;
   customListing?: boolean;
   customNote?: string;
-  placementScore?: number;
+  placementScore?: number | string;
   dispatchDuration?: number;
 }
 
@@ -565,13 +572,30 @@ export interface ShopierListShippingsParams extends ShopierListParams {
 
 export interface ShopierShopOwner extends ShopierApiResource {
   id?: string;
+  type?: string;
   firstName?: string;
   lastName?: string;
   email?: string;
   phone?: string;
+  contact?: {
+    email?: string;
+    phone?: string;
+    address?: string;
+    district?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+  };
+  company?: Record<string, unknown>;
+  bankAccount?: {
+    accountHolder?: string;
+    iban?: string;
+  };
 }
 
 export interface ShopierShopSettings extends ShopierApiResource {
+  name?: string;
+  url?: string;
   title?: string;
   slogan?: string;
   announcement?: string;
@@ -582,6 +606,7 @@ export interface ShopierShopSettings extends ShopierApiResource {
   cart?: boolean;
   mobileView?: string;
   filter?: boolean;
+  outOfStock?: boolean;
   stockOutProducts?: boolean;
   language?: string;
   vacation?: boolean;
@@ -615,7 +640,7 @@ export interface ShopierCreateWebhookInput {
 }
 
 export interface ShopierBalanceApi {
-  get: () => Promise<ShopierBalance>;
+  get: () => Promise<ShopierBalance[]>;
   transactions: {
     list: (params?: ShopierDateRangeParams) => Promise<ShopierTransaction[]>;
     get: (orderId: string) => Promise<ShopierTransaction>;

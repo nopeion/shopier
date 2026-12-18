@@ -130,7 +130,7 @@ export class ShopierApiClient {
   private readonly fetcher?: typeof fetch;
   private readonly retry: ShopierRetryOptions;
 
-  constructor(config: ShopierApiConfig) {
+  constructor(config: ShopierApiConfig = {}) {
     const accessToken = resolveAccessToken(config);
 
     if (!accessToken) {
@@ -146,7 +146,7 @@ export class ShopierApiClient {
     this.retry = { ...config.retry };
 
     this.balance = {
-      get: () => this.request<ShopierBalance>('/balance'),
+      get: () => this.request<ShopierBalance[]>('/balance'),
       transactions: {
         list: (params) => this.request<ShopierTransaction[]>('/balance/transactions', { query: params }),
         get: (orderId) => this.request<ShopierTransaction>(`/balance/transactions/${pathSegment(orderId)}`),
@@ -302,7 +302,7 @@ export class ShopierApiClient {
     };
   }
 
-  getBalance(): Promise<ShopierBalance> {
+  getBalance(): Promise<ShopierBalance[]> {
     return this.balance.get();
   }
 
@@ -655,7 +655,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 /**
  * Generates a random key suitable for `idempotencyKey` / `ShopierCreateOptions`.
  * Shopier does not deduplicate on this key (verified live), so it is not a
- * retry-safety mechanism — use it for your own request correlation/logging.
+ * retry-safety mechanism; use it for your own request correlation/logging.
  * If you do reuse it across your own retries, call this once per logical
  * operation rather than once per attempt.
  */
